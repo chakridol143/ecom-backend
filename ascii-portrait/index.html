@@ -1,0 +1,1089 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Living ASCII Portrait</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap">
+<style>
+:root {
+  /* Layout: a full-bleed black stage for the canvas; name and grid stats pinned top-left,
+     gesture hints top-right, one hairline control dock floating at the bottom. Single dark look. */
+  --void: #000000;
+  --bone: #f4f4f4;
+  --bone-hi: #ffffff;
+  --bone-2: rgba(244, 244, 244, 0.6);
+  --bone-3: rgba(244, 244, 244, 0.16);
+  --glass: rgba(8, 8, 8, 0.8);
+  --veil: rgba(3, 3, 3, 0.62);
+  --rec: #ff5b4f;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--void);
+  color: var(--bone);
+  font: 12px/1.4 var(--mono);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+
+#stage {
+  position: fixed; inset: 0;
+  width: 100%; height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.hud, .hint, .dock { transition: opacity .3s ease, visibility .3s; }
+
+.hud {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  left: max(16px, calc(env(safe-area-inset-left, 0px) + 16px));
+  display: grid; gap: 4px;
+  pointer-events: none;
+}
+.mark { font-weight: 800; font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
+.mark span { color: var(--bone-2); font-weight: 400; letter-spacing: .06em; text-transform: none; margin-left: .7em; }
+.meta { color: var(--bone-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.hint {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  right: max(16px, calc(env(safe-area-inset-right, 0px) + 16px));
+  color: var(--bone-2); font-size: 11px; text-align: right;
+  pointer-events: none;
+}
+kbd {
+  font: inherit; color: var(--bone);
+  border: 1px solid var(--bone-3); border-radius: 2px;
+  padding: 0 4px;
+}
+
+.dock {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px;
+  padding: 4px;
+  background: var(--glass);
+  border: 1px solid var(--bone-3);
+  border-radius: 3px;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.btn {
+  appearance: none; border: 0; background: transparent; color: var(--bone);
+  font: 600 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  padding: 10px 12px; border-radius: 2px;
+  display: inline-flex; align-items: center; gap: 7px;
+  white-space: nowrap; cursor: pointer;
+}
+.btn:hover { background: var(--bone-3); }
+.btn.primary { background: var(--bone); color: var(--void); }
+.btn.primary:hover { background: var(--bone-hi); }
+.btn[aria-expanded="true"] { background: var(--bone-3); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn:focus-visible, .ink:focus-visible, .peek:focus-visible, input:focus-visible {
+  outline: 1px solid var(--bone); outline-offset: 2px;
+}
+.sep { width: 1px; align-self: stretch; margin: 6px 4px; background: var(--bone-3); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rec); }
+.btn.is-rec { color: var(--rec); }
+.btn.is-rec .dot { animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { 50% { opacity: .15; } }
+
+.tune {
+  position: fixed;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px + var(--dock-h, 46px));
+  width: min(440px, calc(100vw - 32px));
+  padding: 16px;
+  display: grid; gap: 12px;
+  background: var(--glass);
+  border: 1px solid var(--bone-3);
+  border-radius: 3px;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 64px; align-items: center; gap: 12px; }
+.row label, .row .lbl { color: var(--bone-2); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+.row output { text-align: right; font-variant-numeric: tabular-nums; }
+input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; margin: 0; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 1px; background: var(--bone-2); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 9px; height: 16px; margin-top: -8px; border-radius: 1px; background: var(--bone); }
+input[type="range"]::-moz-range-track { height: 1px; background: var(--bone-2); }
+input[type="range"]::-moz-range-thumb { width: 9px; height: 16px; border: 0; border-radius: 1px; background: var(--bone); }
+.inks { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; }
+.ink {
+  appearance: none; background: transparent; color: var(--bone-2);
+  border: 1px solid var(--bone-3); border-radius: 2px;
+  font: 600 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  padding: 7px 8px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+}
+.ink i { width: 8px; height: 8px; display: block; background: var(--c); }
+.ink[aria-checked="true"] { color: var(--bone); border-color: var(--bone); }
+.switch { -webkit-appearance: none; appearance: none; width: 30px; height: 16px; margin: 0; border: 1px solid var(--bone-2); border-radius: 2px; position: relative; cursor: pointer; background: transparent; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; background: var(--bone-2); transition: transform .15s; }
+.switch:checked { border-color: var(--bone); }
+.switch:checked::after { transform: translateX(14px); background: var(--bone); }
+
+.toast {
+  position: fixed; left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  transform: translate(-50%, -6px);
+  max-width: calc(100vw - 32px);
+  padding: 9px 12px;
+  background: var(--bone); color: var(--void);
+  font: 600 11px/1.3 var(--mono); letter-spacing: .03em; text-align: center;
+  border-radius: 2px;
+  opacity: 0; pointer-events: none;
+  transition: opacity .25s, transform .25s;
+}
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+.drop {
+  position: fixed; inset: 12px;
+  display: grid; place-items: center;
+  border: 1px dashed var(--bone-2);
+  background: var(--veil);
+  font-weight: 800; font-size: 13px; letter-spacing: .16em; text-transform: uppercase;
+  pointer-events: none;
+}
+
+.peek {
+  position: fixed;
+  right: max(16px, calc(env(safe-area-inset-right, 0px) + 16px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  appearance: none; background: var(--glass); color: var(--bone);
+  border: 1px solid var(--bone-3); border-radius: 2px;
+  font: 600 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase;
+  padding: 9px 10px; cursor: pointer;
+  opacity: .0; transition: opacity .25s;
+}
+.peek:hover, .peek:focus-visible { opacity: .9; }
+@media (hover: none) { .peek { opacity: .45; } }
+
+body.ui-hidden .hud, body.ui-hidden .hint, body.ui-hidden .dock { opacity: 0; visibility: hidden; pointer-events: none; }
+
+.nogl {
+  position: fixed; inset: 0; margin: 0;
+  display: grid; place-items: center; padding: 32px;
+  text-align: center; color: var(--bone-2); line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .hint { display: none; }
+  .toast { top: calc(env(safe-area-inset-top, 0px) + 58px); }
+  .dock {
+    left: max(12px, calc(env(safe-area-inset-left, 0px) + 12px));
+    right: max(12px, calc(env(safe-area-inset-right, 0px) + 12px));
+    transform: none;
+    flex-wrap: wrap; justify-content: center;
+  }
+  .dock .btn { flex: 1 1 30%; justify-content: center; padding: 12px 6px; }
+  .sep { display: none; }
+  .row { grid-template-columns: 70px minmax(0, 1fr) 56px; gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast, .hud, .hint, .dock, .peek { transition: none; }
+  .btn.is-rec .dot { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="stage" aria-label="Your photo redrawn as animated text characters"></canvas>
+
+<header class="hud">
+  <div class="mark">Living ASCII<span>portrait</span></div>
+  <div class="meta" id="meta">building grid…</div>
+</header>
+<div class="hint" id="hint">move to disturb · click to ripple · <kbd>R</kbd> replay · <kbd>H</kbd> hide · <kbd>S</kbd> save</div>
+
+<section class="tune" id="tune" aria-label="Tune the portrait" hidden>
+  <div class="row">
+    <label for="density">Density</label>
+    <input id="density" type="range" min="60" max="320" step="2">
+    <output id="densityOut" for="density"></output>
+  </div>
+  <div class="row">
+    <label for="contrast">Contrast</label>
+    <input id="contrast" type="range" min="0.6" max="2.4" step="0.05">
+    <output id="contrastOut" for="contrast"></output>
+  </div>
+  <div class="row">
+    <label for="exposure">Exposure</label>
+    <input id="exposure" type="range" min="-0.4" max="0.4" step="0.01">
+    <output id="exposureOut" for="exposure"></output>
+  </div>
+  <div class="row">
+    <label for="motion">Motion</label>
+    <input id="motion" type="range" min="0" max="1" step="0.05">
+    <output id="motionOut" for="motion"></output>
+  </div>
+  <div class="row">
+    <span class="lbl" id="inkLbl">Ink</span>
+    <div class="inks" role="radiogroup" aria-labelledby="inkLbl">
+      <button type="button" class="ink" role="radio" data-ink="white" style="--c:#ffffff"><i></i>White</button>
+      <button type="button" class="ink" role="radio" data-ink="phosphor" style="--c:#9effbd"><i></i>Phosphor</button>
+      <button type="button" class="ink" role="radio" data-ink="amber" style="--c:#ffbb6e"><i></i>Amber</button>
+      <button type="button" class="ink" role="radio" data-ink="photo" style="--c:linear-gradient(90deg,#e7a17a,#7aa6e7)"><i></i>Photo</button>
+    </div>
+  </div>
+  <div class="row">
+    <label for="invert">Invert</label>
+    <input id="invert" class="switch" type="checkbox">
+    <span></span>
+  </div>
+</section>
+
+<nav class="dock" id="dock" aria-label="Portrait controls">
+  <button type="button" class="btn primary" id="pick">Choose photo</button>
+  <button type="button" class="btn" id="replay">Replay</button>
+  <button type="button" class="btn" id="tuneBtn" aria-expanded="false" aria-controls="tune">Tune</button>
+  <span class="sep" aria-hidden="true"></span>
+  <button type="button" class="btn" id="png">Save PNG</button>
+  <button type="button" class="btn" id="rec"><i class="dot" aria-hidden="true"></i><span id="recLabel">Record</span></button>
+  <button type="button" class="btn" id="hide" title="Hide controls (H)">Hide</button>
+</nav>
+
+<button type="button" class="peek" id="peek" hidden>Show controls</button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="drop" id="drop" hidden><div>Drop to rebuild in characters</div></div>
+<input id="file" type="file" accept="image/*" hidden>
+<p class="nogl" id="nogl" hidden>This page draws with WebGL, which this browser has turned off.<br>Try a current Chrome, Safari, Edge or Firefox.</p>
+
+<script>
+(() => {
+'use strict';
+
+/* ------------------------------------------------------------------
+   Put a photo here to open straight into your own portrait:
+   const EMBEDDED_PHOTO = 'data:image/jpeg;base64,....';
+   (Anyone can still drop / choose a different photo at runtime.)
+------------------------------------------------------------------- */
+const EMBEDDED_PHOTO = '';
+
+const FONT = '"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
+const WEIGHT = 700;
+const CANDIDATES = ` .'\`^",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$`;
+const REVEAL = [1.9, 0.55, 1.1, 0.7];          // sweep, scatter, flight, flight scatter (seconds)
+const REVEAL_TOTAL = REVEAL[0] + REVEAL[1] + 0.15 + REVEAL[2] + REVEAL[3];
+const INKS = {
+  white:    [1.00, 1.00, 1.00],
+  phosphor: [0.62, 1.00, 0.74],
+  amber:    [1.00, 0.73, 0.43],
+  photo:    [1.00, 1.00, 1.00],
+};
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const touchFirst = matchMedia('(hover: none)').matches;
+
+const state = {
+  density: innerWidth < 640 ? 120 : 170,
+  contrast: 1.2,
+  exposure: 0,
+  motion: reduceMotion ? 0.25 : 1,
+  invert: false,
+  ink: 'white',
+  uiHidden: false,
+  isDemo: true,
+};
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('stage');
+const ui = {
+  meta: $('meta'), hint: $('hint'), dock: $('dock'), tune: $('tune'), tuneBtn: $('tuneBtn'),
+  pick: $('pick'), replay: $('replay'), png: $('png'), rec: $('rec'), recLabel: $('recLabel'),
+  hide: $('hide'), peek: $('peek'), toast: $('toast'), drop: $('drop'), file: $('file'),
+  density: $('density'), contrast: $('contrast'), exposure: $('exposure'), motion: $('motion'), invert: $('invert'),
+};
+
+/* ---------------------------------------------------------------- WebGL */
+
+const GL_OPTS = { alpha: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
+const gl = canvas.getContext('webgl', GL_OPTS) || canvas.getContext('experimental-webgl', GL_OPTS);
+if (!gl) {
+  $('nogl').hidden = false;
+  ui.dock.hidden = true; ui.hint.hidden = true; document.querySelector('.hud').hidden = true;
+  return;
+}
+
+const VERT = `
+precision highp float;
+attribute vec2 aHome;
+attribute vec4 aRand;
+attribute vec2 aInfo;
+attribute vec3 aColor;
+
+uniform vec2 uRes;
+uniform vec4 uGrid;
+uniform float uPoint;
+uniform float uT;
+uniform float uClock;
+uniform vec3 uMouse;
+uniform float uMouseR;
+uniform vec4 uWaves[4];
+uniform vec3 uWave;
+uniform float uGlyphs;
+uniform float uPerRow;
+uniform vec2 uStride;
+uniform vec2 uPad;
+uniform vec3 uTint;
+uniform float uPhoto;
+uniform float uLive;
+uniform float uScan;
+uniform vec4 uReveal;
+
+varying vec2 vTile;
+varying float vBright;
+varying vec3 vColor;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+void main() {
+  vec2 gp = (aHome - uGrid.xy) / uGrid.zw;
+  float N = uGlyphs;
+  float g = aInfo.y;
+
+  // materialise: a top-to-bottom sweep, each glyph rising out of scattered dust
+  float delay = gp.y * uReveal.x + aRand.x * uReveal.y + abs(gp.x - 0.5) * 0.3;
+  float dur = uReveal.z + aRand.y * uReveal.w;
+  float p = clamp((uT - delay) / dur, 0.0, 1.0);
+  float e = 1.0 - pow(1.0 - p, 4.0);
+  float ang = aRand.w * 6.2831853;
+  float rad = uGrid.w * (0.02 + 0.2 * aRand.z * aRand.z);
+  vec2 off = vec2(cos(ang), sin(ang)) * rad + vec2((aRand.x - 0.5) * 0.04, 0.06 + 0.14 * aRand.y) * uGrid.w;
+  float sw = (1.0 - e) * 2.2 * (aRand.y - 0.5);
+  float cs = cos(sw), sn = sin(sw);
+  off = vec2(cs * off.x - sn * off.y, sn * off.x + cs * off.y);
+  vec2 pos = aHome + off * (1.0 - e);
+  float alpha = smoothstep(0.0, 0.3, p);
+  float scramble = 1.0 - smoothstep(0.7, 0.95, p);
+
+  // living: glyphs drift between neighbours of similar ink density
+  float tick = floor(uClock * (1.5 + aRand.z * 3.5) + aRand.w * 17.0);
+  float h = hash12(vec2(aRand.x * 813.0 + 3.0, mod(tick, 4096.0)));
+  if (h < 0.12 * uLive) {
+    float dg = floor(hash12(vec2(aRand.y * 517.0, mod(tick, 4096.0) + 7.0)) * 5.0) - 2.0;
+    g = clamp(g + dg, 1.0, N - 1.0);
+  }
+
+  float boost = 0.0;
+
+  // pointer lens
+  vec2 dm = pos - uMouse.xy;
+  float lm = length(dm);
+  float fm = uMouse.z * (1.0 - smoothstep(0.0, uMouseR, lm));
+  pos += dm * fm * 0.38;            // magnifying-glass bulge, no hole in the middle
+  boost += fm * 0.45;
+  scramble = max(scramble, fm * 0.55);
+
+  // click ripples
+  for (int i = 0; i < 4; i++) {
+    vec4 w = uWaves[i];
+    if (w.w < 0.5) continue;
+    float age = uClock - w.z;
+    vec2 dv = aHome - w.xy;
+    float dist = length(dv);
+    float x = (dist - age * uWave.x) / uWave.y;
+    float band = exp(-x * x) * exp(-age * 0.9);
+    pos += (dist > 0.001 ? dv / dist : vec2(0.0)) * band * uWave.z;
+    boost += band * 0.9;
+    scramble = max(scramble, band);
+  }
+
+  // slow scan line
+  if (uScan > -0.5) {
+    float sy = (gp.y - uScan) / 0.02;
+    float sb = exp(-sy * sy) * uLive;
+    boost += sb * 0.7;
+    scramble = max(scramble, sb * 0.8);
+  }
+
+  float frameTick = mod(floor(uClock * 20.0), 4096.0);
+  if (hash12(vec2(aRand.z * 977.0 + 1.0, frameTick)) < scramble) {
+    g = 1.0 + floor(hash12(vec2(aRand.w * 631.0, frameTick + 3.0)) * (N - 1.0));
+  }
+
+  float settled = mix(1.0, 0.5 + 0.85 * aInfo.x, smoothstep(0.55, 1.0, p));
+  vBright = alpha * (settled + boost);
+  vColor = mix(uTint, aColor, uPhoto);
+
+  float row = floor((g + 0.5) / uPerRow);
+  float col = g - row * uPerRow;
+  vTile = vec2(col, row) * uStride + uPad;
+
+  gl_PointSize = uPoint;
+  vec2 clip = pos / uRes * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+}`;
+
+const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uAtlas;
+uniform vec2 uTileUV;
+varying vec2 vTile;
+varying float vBright;
+varying vec3 vColor;
+void main() {
+  float a = texture2D(uAtlas, vTile + gl_PointCoord * uTileUV).a;
+  float v = a * vBright;
+  if (v < 0.004) discard;
+  gl_FragColor = vec4(vColor * v, min(v, 1.0));
+}`;
+
+const UNIFORMS = ['uRes', 'uGrid', 'uPoint', 'uT', 'uClock', 'uMouse', 'uMouseR', 'uWaves', 'uWave', 'uGlyphs',
+  'uPerRow', 'uStride', 'uPad', 'uTint', 'uPhoto', 'uLive', 'uScan', 'uReveal', 'uAtlas', 'uTileUV'];
+const STRIDE = 11; // floats per glyph: home.xy, rand.xyzw, value, glyph, rgb
+
+let prog, U, vbo, POINT_MAX = 64;
+let atlas = { T: 0, tex: null, perRow: 1, w: 1, h: 1 };
+let glLost = false;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+
+function initGL() {
+  prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  U = {};
+  for (const n of UNIFORMS) U[n] = gl.getUniformLocation(prog, n);
+
+  vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  const attr = (name, size, offset) => {
+    const loc = gl.getAttribLocation(prog, name);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, STRIDE * 4, offset * 4);
+  };
+  attr('aHome', 2, 0);
+  attr('aRand', 4, 2);
+  attr('aInfo', 2, 6);
+  attr('aColor', 3, 8);
+
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.disable(gl.DEPTH_TEST);
+  POINT_MAX = (gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) || [1, 64])[1];
+  atlas = { T: 0, tex: null, perRow: 1, w: 1, h: 1 };
+}
+
+/* ------------------------------------------------------- glyph ramp + atlas */
+
+let ramp = null; // { chars, lut, aspect }
+
+function measureGlyphs() {
+  const S = 48;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.font = `${WEIGHT} ${S}px ${FONT}`;
+  const aspect = g.measureText('M').width / S || 0.6;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#fff';
+  const list = [];
+  for (const ch of new Set(CANDIDATES)) {
+    g.clearRect(0, 0, S, S);
+    g.fillText(ch, S / 2, S / 2);
+    const d = g.getImageData(0, 0, S, S).data;
+    let sum = 0;
+    for (let i = 3; i < d.length; i += 4) sum += d[i];
+    list.push({ ch, d: sum / (255 * S * S) });
+  }
+  list.sort((a, b) => a.d - b.d);
+  const max = list[list.length - 1].d || 1;
+  const chars = list.map((o) => o.ch);
+  const dens = list.map((o) => o.d / max);
+  const lut = new Uint16Array(256);
+  let j = 0;
+  for (let v = 0; v < 256; v++) {
+    const t = v / 255;
+    while (j < dens.length - 1 && Math.abs(dens[j + 1] - t) <= Math.abs(dens[j] - t)) j++;
+    lut[v] = j;
+  }
+  ramp = { chars, lut, aspect };
+}
+
+function buildAtlas(T) {
+  if (atlas.tex && atlas.T === T) return;
+  const n = ramp.chars.length;
+  const perRow = Math.ceil(Math.sqrt(n));
+  const P = T + 2;
+  const c = document.createElement('canvas');
+  c.width = perRow * P;
+  c.height = Math.ceil(n / perRow) * P;
+  const g = c.getContext('2d');
+  g.font = `${WEIGHT} ${T}px ${FONT}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#fff';
+  ramp.chars.forEach((ch, i) => {
+    g.fillText(ch, (i % perRow) * P + 1 + T / 2, Math.floor(i / perRow) * P + 1 + T / 2 + T * 0.03);
+  });
+  if (!atlas.tex) atlas.tex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, atlas.tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  atlas.T = T; atlas.perRow = perRow; atlas.w = c.width; atlas.h = c.height;
+}
+
+/* ------------------------------------------------------------ source image */
+
+let src = null;
+let srcAspect = 0.8;
+
+function setSource(img, isDemo) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const s = Math.min(1, 1400 / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * s));
+  c.height = Math.max(1, Math.round(h * s));
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  src = c;
+  srcAspect = c.width / c.height;
+  state.isDemo = isDemo;
+  rebuild();
+  replay(0.25);
+}
+
+function makeDemo() {
+  const W = 1000, H = 1250;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, W, H);
+  const halo = g.createRadialGradient(W * 0.5, H * 0.47, 10, W * 0.5, H * 0.47, W * 0.66);
+  halo.addColorStop(0, 'rgba(255,255,255,0.34)');
+  halo.addColorStop(0.5, 'rgba(255,255,255,0.09)');
+  halo.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = halo;
+  g.fillRect(0, 0, W, H);
+  const shade = g.createLinearGradient(0, H * 0.2, W * 0.8, H * 0.85);
+  shade.addColorStop(0, '#ffffff');
+  shade.addColorStop(1, '#9a9a9a');
+  g.fillStyle = shade;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `800 280px ${FONT}`;
+  ['DROP', 'YOUR', 'PHOTO'].forEach((word, i) => g.fillText(word, W / 2, H / 2 + (i - 1) * 300));
+  return c;
+}
+
+function sample(cols, rows) {
+  let cur = src, w = src.width, h = src.height;
+  while (w > cols * 4 && h > rows * 4) {
+    const nw = Math.max(cols * 2, Math.round(w / 2));
+    const nh = Math.max(rows * 2, Math.round(h / 2));
+    const t = document.createElement('canvas');
+    t.width = nw; t.height = nh;
+    const tg = t.getContext('2d');
+    tg.imageSmoothingQuality = 'high';
+    tg.drawImage(cur, 0, 0, nw, nh);
+    cur = t; w = nw; h = nh;
+  }
+  const c = document.createElement('canvas');
+  c.width = cols; c.height = rows;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(cur, 0, 0, cols, rows);
+  return g.getImageData(0, 0, cols, rows).data;
+}
+
+/* ------------------------------------------------------------------ layout */
+
+let dpr = 1;
+let grid = null;
+let cellCount = 0;
+
+function dockSpace() {
+  const r = ui.dock.getBoundingClientRect();
+  document.documentElement.style.setProperty('--dock-h', `${Math.round(r.height)}px`);
+  return Math.max(24, innerHeight - r.top + 14);
+}
+
+function computeGrid() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = window.innerWidth, H = window.innerHeight;
+  const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+  const narrow = W < 640;
+  const top = state.uiHidden ? 16 : (narrow ? 64 : 58);
+  const bottom = state.uiHidden ? 16 : dockSpace();
+  const side = narrow ? 12 : 24;
+  const boxW = Math.max(40, W - side * 2);
+  const boxH = Math.max(40, H - top - bottom);
+  const gw = Math.min(boxW, boxH * srcAspect);
+  const cols = Math.max(24, Math.min(state.density, Math.floor(gw / 2.4)));
+  const cellW = gw / cols;
+  const cellH = cellW / ramp.aspect;
+  const rows = Math.max(8, Math.round(gw / srcAspect / cellH));
+  const gh = rows * cellH;
+  grid = { cols, rows, cellW, cellH, gw, gh, x0: (W - gw) / 2, y0: top + (boxH - gh) / 2 };
+}
+
+function hash01(x) {
+  x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+  x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
+function rebuild() {
+  if (!src || !ramp || glLost) return;
+  computeGrid();
+  const { cols, rows, cellW, cellH, x0, y0 } = grid;
+  buildAtlas(Math.max(3, Math.min(POINT_MAX, Math.round(cellH * dpr))));
+
+  const n = cols * rows;
+  const px = sample(cols, rows);
+  const L = new Float32Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    L[i] = (0.2126 * px[p] + 0.7152 * px[p + 1] + 0.0722 * px[p + 2]) / 255;
+  }
+  // unsharp mask so eyes, lips and hair edges survive the downsample
+  const S = new Float32Array(n);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      let sum = 0, cnt = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= rows) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= cols) continue;
+          sum += L[yy * cols + xx]; cnt++;
+        }
+      }
+      const i = y * cols + x;
+      S[i] = L[i] + 0.6 * (L[i] - sum / cnt);
+    }
+  }
+  // auto-levels on the 1st / 99.5th percentile, then the user's curve
+  const sorted = Float32Array.from(S).sort();
+  const lo = sorted[Math.floor(n * 0.01)];
+  const hi = sorted[Math.min(n - 1, Math.floor(n * 0.995))];
+  const span = Math.max(1e-3, hi - lo);
+
+  const out = new Float32Array(n * STRIDE);
+  let k = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      let v = (S[i] - lo) / span;
+      v = (v - 0.5) * state.contrast + 0.5 + state.exposure;
+      v = Math.min(1, Math.max(0, v));
+      if (state.invert) v = 1 - v;
+      const gi = ramp.lut[Math.round(v * 255)];
+      if (gi === 0) continue;
+
+      const p = i * 4;
+      let cr = px[p] / 255, cg = px[p + 1] / 255, cb = px[p + 2] / 255;
+      const m = Math.max(cr, cg, cb, 0.08);
+      cr /= m; cg /= m; cb /= m;
+      const l = 0.299 * cr + 0.587 * cg + 0.114 * cb;
+      cr = Math.min(1, Math.max(0, l + (cr - l) * 1.25));
+      cg = Math.min(1, Math.max(0, l + (cg - l) * 1.25));
+      cb = Math.min(1, Math.max(0, l + (cb - l) * 1.25));
+
+      out[k++] = (x0 + (c + 0.5) * cellW) * dpr;
+      out[k++] = (y0 + (r + 0.5) * cellH) * dpr;
+      out[k++] = hash01(i * 4 + 1);
+      out[k++] = hash01(i * 4 + 2);
+      out[k++] = hash01(i * 4 + 3);
+      out[k++] = hash01(i * 4 + 4);
+      out[k++] = v;
+      out[k++] = gi;
+      out[k++] = cr; out[k++] = cg; out[k++] = cb;
+    }
+  }
+  cellCount = k / STRIDE;
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, out.subarray(0, k), gl.STATIC_DRAW);
+
+  ui.meta.textContent = `${state.isDemo ? 'demo · ' : ''}${cols} × ${rows} cells · ${cellCount.toLocaleString()} glyphs · ${ramp.chars.length}-step ramp`;
+}
+
+let rebuildQueued = false;
+function requestRebuild() {
+  if (rebuildQueued) return;
+  rebuildQueued = true;
+  requestAnimationFrame(() => { rebuildQueued = false; rebuild(); });
+}
+
+/* ------------------------------------------------------------------ render */
+
+const t0 = performance.now();
+const now = () => (performance.now() - t0) / 1000;
+let revealStart = 0;
+const waves = new Float32Array(16);
+let waveIdx = 0;
+const mouse = { x: 0, y: 0, tx: 0, ty: 0, k: 0, inside: false, last: -10 };
+
+function replay(delay = 0) { revealStart = now() + delay; }
+
+function addWave(x, y) {
+  const o = (waveIdx++ % 4) * 4;
+  waves[o] = x; waves[o + 1] = y; waves[o + 2] = now(); waves[o + 3] = 1;
+}
+
+function render(t) {
+  if (glLost) return;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!cellCount || !grid) return;
+
+  const uT = reduceMotion ? 1e4 : t - revealStart;
+  const active = mouse.inside && t - mouse.last < 1.6;
+  mouse.k += ((active ? 1 : 0) - mouse.k) * 0.07;
+  mouse.x += (mouse.tx - mouse.x) * 0.22;
+  mouse.y += (mouse.ty - mouse.y) * 0.22;
+
+  let scan = -1;
+  const since = uT - REVEAL_TOTAL - 1.5;
+  if (state.motion > 0 && since > 0) {
+    const ph = since % 8;
+    if (ph < 1.6) scan = (ph / 1.6) * 1.2 - 0.1;
+  }
+  for (let i = 0; i < 4; i++) if (waves[i * 4 + 3] > 0 && t - waves[i * 4 + 2] > 4) waves[i * 4 + 3] = 0;
+
+  const { gw, gh, x0, y0, cellH } = grid;
+  const tint = INKS[state.ink] || INKS.white;
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, atlas.tex);
+  gl.uniform1i(U.uAtlas, 0);
+  gl.uniform2f(U.uRes, canvas.width, canvas.height);
+  gl.uniform4f(U.uGrid, x0 * dpr, y0 * dpr, gw * dpr, gh * dpr);
+  gl.uniform1f(U.uPoint, cellH * dpr);
+  gl.uniform1f(U.uT, uT);
+  gl.uniform1f(U.uClock, t);
+  gl.uniform3f(U.uMouse, mouse.x, mouse.y, mouse.k);
+  gl.uniform1f(U.uMouseR, Math.max(70, Math.min(gw, gh) * 0.13) * dpr);
+  gl.uniform4fv(U.uWaves, waves);
+  gl.uniform3f(U.uWave, gh * dpr * 0.75, Math.max(18, gh * 0.035) * dpr, cellH * dpr * 1.6);
+  gl.uniform1f(U.uGlyphs, ramp.chars.length);
+  gl.uniform1f(U.uPerRow, atlas.perRow);
+  gl.uniform2f(U.uStride, (atlas.T + 2) / atlas.w, (atlas.T + 2) / atlas.h);
+  gl.uniform2f(U.uPad, 1 / atlas.w, 1 / atlas.h);
+  gl.uniform2f(U.uTileUV, atlas.T / atlas.w, atlas.T / atlas.h);
+  gl.uniform3f(U.uTint, tint[0], tint[1], tint[2]);
+  gl.uniform1f(U.uPhoto, state.ink === 'photo' ? 1 : 0);
+  gl.uniform1f(U.uLive, state.motion);
+  gl.uniform1f(U.uScan, scan);
+  gl.uniform4f(U.uReveal, REVEAL[0], REVEAL[1], REVEAL[2], REVEAL[3]);
+  gl.drawArrays(gl.POINTS, 0, cellCount);
+}
+
+function loop() {
+  render(now());
+  requestAnimationFrame(loop);
+}
+
+/* ------------------------------------------------------------- input: photo */
+
+function toast(msg, ms = 2600) {
+  ui.toast.textContent = msg;
+  ui.toast.classList.add('on');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => ui.toast.classList.remove('on'), ms);
+}
+
+function loadFile(file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { toast('That file is not an image. Try a JPG, PNG or WebP.'); return; }
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    setSource(img, false);
+    toast(`Rebuilt as ${grid.cols} × ${grid.rows} characters`);
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    toast('This image could not be read. Try a JPG or PNG.');
+  };
+  img.src = url;
+}
+
+ui.pick.addEventListener('click', () => ui.file.click());
+ui.file.addEventListener('change', () => { loadFile(ui.file.files[0]); ui.file.value = ''; });
+
+let dragDepth = 0;
+const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; ui.drop.hidden = false; });
+addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) ui.drop.hidden = true; });
+addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0; ui.drop.hidden = true;
+  loadFile(e.dataTransfer.files[0]);
+});
+addEventListener('paste', (e) => {
+  const item = Array.from(e.clipboardData?.items || []).find((it) => it.type.startsWith('image/'));
+  if (item) loadFile(item.getAsFile());
+});
+
+/* ----------------------------------------------------------- input: pointer */
+
+function pointerAt(e) {
+  const x = e.clientX * dpr, y = e.clientY * dpr;
+  if (!mouse.inside || now() - mouse.last > 1.6) { mouse.x = x; mouse.y = y; }
+  mouse.tx = x; mouse.ty = y;
+  mouse.inside = true;
+  mouse.last = now();
+}
+canvas.addEventListener('pointermove', pointerAt);
+canvas.addEventListener('pointerdown', pointerAt);
+canvas.addEventListener('pointerleave', () => { mouse.inside = false; });
+canvas.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') mouse.inside = false; });
+canvas.addEventListener('click', (e) => addWave(e.clientX * dpr, e.clientY * dpr));
+
+/* --------------------------------------------------------- saving & export */
+
+let downloadsP = null;
+function getDownloads() {
+  if (!window.claude || typeof window.claude.use !== 'function') return Promise.resolve(null);
+  if (!downloadsP) downloadsP = Promise.resolve(window.claude.use('downloads')).catch(() => null);
+  return downloadsP;
+}
+
+async function offerFile(blob, filename) {
+  if (window.claude && typeof window.claude.use === 'function') {
+    const dl = await getDownloads();
+    if (!dl) { toast('Saving files is not available in this view.'); return; }
+    try {
+      await dl.save({ filename, data: blob });
+      toast(`Saved ${filename}`);
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'declined') toast('Save cancelled');
+      else if (code === 'rate_limited') toast('Another save is still open. Try again in a moment.');
+      else toast('Saving is not available here. Open the page in a browser to save.');
+    }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`Saved ${filename}`);
+}
+
+function savePng() {
+  render(now());
+  canvas.toBlob((blob) => {
+    if (blob) offerFile(blob, 'ascii-portrait.png');
+    else toast('Could not capture the canvas.');
+  }, 'image/png');
+}
+ui.png.addEventListener('click', savePng);
+
+let recorder = null;
+const canRecord = typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function';
+if (!canRecord) ui.rec.hidden = true;
+
+function pickMime() {
+  const types = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  return types.find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch (_) { return false; } }) || '';
+}
+
+function record() {
+  if (recorder) { recorder.stop(); return; }
+  const mime = pickMime();
+  let stream, rec;
+  try {
+    stream = canvas.captureStream(60);
+    rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 16000000 } : undefined);
+  } catch (_) {
+    toast('This browser cannot record the canvas.');
+    return;
+  }
+  const chunks = [];
+  const total = REVEAL_TOTAL + 2.5;
+  const started = performance.now();
+  const tick = setInterval(() => {
+    const left = Math.max(0, total - (performance.now() - started) / 1000);
+    ui.recLabel.textContent = `Stop · ${Math.ceil(left)}s`;
+  }, 200);
+  const timer = setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, total * 1000);
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    clearInterval(tick); clearTimeout(timer);
+    stream.getTracks().forEach((tr) => tr.stop());
+    recorder = null;
+    ui.rec.classList.remove('is-rec');
+    ui.recLabel.textContent = 'Record';
+    const type = rec.mimeType || mime || 'video/webm';
+    const blob = new Blob(chunks, { type });
+    if (!blob.size) { toast('Nothing was recorded.'); return; }
+    offerFile(blob, `ascii-portrait.${/mp4/.test(type) ? 'mp4' : 'webm'}`);
+  };
+  replay(0.2);
+  rec.start(250);
+  recorder = rec;
+  ui.rec.classList.add('is-rec');
+  ui.recLabel.textContent = `Stop · ${Math.ceil(total)}s`;
+  toast(`Recording the build-up · ${Math.ceil(total)} s`);
+}
+ui.rec.addEventListener('click', record);
+
+/* ----------------------------------------------------------------- controls */
+
+function setHidden(h) {
+  state.uiHidden = h;
+  document.body.classList.toggle('ui-hidden', h);
+  ui.peek.hidden = !h;
+  if (h) setTune(false);
+  requestRebuild();
+}
+function setTune(open) {
+  ui.tune.hidden = !open;
+  ui.tuneBtn.setAttribute('aria-expanded', String(open));
+}
+
+ui.replay.addEventListener('click', () => replay());
+ui.tuneBtn.addEventListener('click', () => setTune(ui.tune.hidden));
+ui.hide.addEventListener('click', () => setHidden(true));
+ui.peek.addEventListener('click', () => setHidden(false));
+
+const fmt = {
+  density: (v) => `${v} cols`,
+  contrast: (v) => (+v).toFixed(2),
+  exposure: (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`,
+  motion: (v) => `${Math.round(v * 100)}%`,
+};
+for (const key of Object.keys(fmt)) {
+  const input = ui[key];
+  const out = $(`${key}Out`);
+  input.value = state[key];
+  out.textContent = fmt[key](state[key]);
+  input.addEventListener('input', () => {
+    state[key] = parseFloat(input.value);
+    out.textContent = fmt[key](state[key]);
+    if (key !== 'motion') requestRebuild();
+  });
+}
+ui.invert.checked = state.invert;
+ui.invert.addEventListener('change', () => { state.invert = ui.invert.checked; requestRebuild(); });
+
+const inkButtons = Array.from(document.querySelectorAll('.ink'));
+function setInk(name) {
+  state.ink = name;
+  inkButtons.forEach((b) => {
+    const on = b.dataset.ink === name;
+    b.setAttribute('aria-checked', String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
+}
+inkButtons.forEach((b, i) => {
+  b.addEventListener('click', () => setInk(b.dataset.ink));
+  b.addEventListener('keydown', (e) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = inkButtons[(i + step + inkButtons.length) % inkButtons.length];
+    setInk(next.dataset.ink);
+    next.focus();
+  });
+});
+setInk(state.ink);
+
+if (touchFirst) ui.hint.textContent = 'drag to disturb · tap to ripple';
+
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target;
+  if (t && t.tagName === 'INPUT' && !['range', 'checkbox'].includes(t.type)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r') replay();
+  else if (k === 'h') setHidden(!state.uiHidden);
+  else if (k === 's') savePng();
+  else if (k === 'escape') { if (!ui.tune.hidden) setTune(false); else if (state.uiHidden) setHidden(false); }
+});
+
+addEventListener('resize', requestRebuild);
+
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glLost = true; });
+canvas.addEventListener('webglcontextrestored', () => { glLost = false; initGL(); rebuild(); });
+
+/* ------------------------------------------------------------------- boot */
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+async function boot() {
+  initGL();
+  getDownloads();
+  if (document.fonts && document.fonts.load) {
+    await Promise.race([
+      Promise.all([
+        document.fonts.load(`${WEIGHT} 32px "JetBrains Mono"`),
+        document.fonts.load('800 32px "JetBrains Mono"'),
+      ]).catch(() => {}),
+      new Promise((r) => setTimeout(r, 1800)),
+    ]);
+  }
+  measureGlyphs();
+  let first = null;
+  if (EMBEDDED_PHOTO) first = await loadImage(EMBEDDED_PHOTO).catch(() => null);
+  setSource(first || makeDemo(), !first);
+  requestAnimationFrame(loop);
+}
+
+boot().catch((err) => {
+  console.error(err);
+  $('nogl').textContent = 'Something went wrong while starting the renderer. Reload the page to try again.';
+  $('nogl').hidden = false;
+});
+})();
+</script>
+</body>
+</html>
