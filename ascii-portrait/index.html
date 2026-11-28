@@ -205,7 +205,7 @@ body.ui-hidden .hud, body.ui-hidden .hint, body.ui-hidden .dock { opacity: 0; vi
   <div class="mark">Living ASCII<span>portrait</span></div>
   <div class="meta" id="meta">building grid…</div>
 </header>
-<div class="hint" id="hint">move to disturb · click to ripple · <kbd>R</kbd> replay · <kbd>H</kbd> hide · <kbd>S</kbd> save</div>
+<div class="hint" id="hint">move to make waves · click to splash · <kbd>R</kbd> replay · <kbd>H</kbd> hide · <kbd>S</kbd> save</div>
 
 <section class="tune" id="tune" aria-label="Tune the portrait" hidden>
   <div class="row">
@@ -322,16 +322,13 @@ attribute vec2 aHome;
 attribute vec4 aRand;
 attribute vec2 aInfo;
 attribute vec3 aColor;
+attribute vec3 aDyn;     // water: displacement xy (device px), agitation 0..1
 
 uniform vec2 uRes;
 uniform vec4 uGrid;
 uniform float uPoint;
 uniform float uT;
 uniform float uClock;
-uniform vec3 uMouse;
-uniform float uMouseR;
-uniform vec4 uWaves[4];
-uniform vec3 uWave;
 uniform float uGlyphs;
 uniform float uPerRow;
 uniform vec2 uStride;
@@ -382,27 +379,13 @@ void main() {
 
   float boost = 0.0;
 
-  // pointer lens
-  vec2 dm = pos - uMouse.xy;
-  float lm = length(dm);
-  float fm = uMouse.z * (1.0 - smoothstep(0.0, uMouseR, lm));
-  pos += dm * fm * 0.38;            // magnifying-glass bulge, no hole in the middle
-  boost += fm * 0.45;
-  scramble = max(scramble, fm * 0.55);
-
-  // click ripples
-  for (int i = 0; i < 4; i++) {
-    vec4 w = uWaves[i];
-    if (w.w < 0.5) continue;
-    float age = uClock - w.z;
-    vec2 dv = aHome - w.xy;
-    float dist = length(dv);
-    float x = (dist - age * uWave.x) / uWave.y;
-    float band = exp(-x * x) * exp(-age * 0.9);
-    pos += (dist > 0.001 ? dv / dist : vec2(0.0)) * band * uWave.z;
-    boost += band * 0.9;
-    scramble = max(scramble, band);
-  }
+  // water: glyphs ride the ripple + drag field the pointer stirs up
+  float ag = clamp(aDyn.z, 0.0, 1.0);
+  pos += aDyn.xy * alpha;
+  boost += ag * 0.45;
+  float morph = smoothstep(0.1, 0.5, ag);
+  float isBox = step(aRand.z + 0.001, morph);
+  scramble = max(scramble, smoothstep(0.08, 0.5, ag) * 0.5 * (1.0 - isBox));
 
   // slow scan line
   if (uScan > -0.5) {
@@ -416,6 +399,7 @@ void main() {
   if (hash12(vec2(aRand.z * 977.0 + 1.0, frameTick)) < scramble) {
     g = 1.0 + floor(hash12(vec2(aRand.w * 631.0, frameTick + 3.0)) * (N - 1.0));
   }
+  g = mix(g, N, isBox);              // tile N is the soft square "water box"
 
   float settled = mix(1.0, 0.5 + 0.85 * aInfo.x, smoothstep(0.55, 1.0, p));
   vBright = alpha * (settled + boost);
@@ -425,7 +409,7 @@ void main() {
   float col = g - row * uPerRow;
   vTile = vec2(col, row) * uStride + uPad;
 
-  gl_PointSize = uPoint;
+  gl_PointSize = uPoint * (1.0 + 0.25 * ag) * mix(1.0, 0.45 + 0.55 * aInfo.x, isBox);
   vec2 clip = pos / uRes * 2.0 - 1.0;
   gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
 }`;
@@ -448,11 +432,11 @@ void main() {
   gl_FragColor = vec4(vColor * v, min(v, 1.0));
 }`;
 
-const UNIFORMS = ['uRes', 'uGrid', 'uPoint', 'uT', 'uClock', 'uMouse', 'uMouseR', 'uWaves', 'uWave', 'uGlyphs',
+const UNIFORMS = ['uRes', 'uGrid', 'uPoint', 'uT', 'uClock', 'uGlyphs',
   'uPerRow', 'uStride', 'uPad', 'uTint', 'uPhoto', 'uLive', 'uScan', 'uReveal', 'uAtlas', 'uTileUV'];
 const STRIDE = 11; // floats per glyph: home.xy, rand.xyzw, value, glyph, rgb
 
-let prog, U, vbo, POINT_MAX = 64;
+let prog, U, vbo, dynVbo, POINT_MAX = 64;
 let atlas = { T: 0, tex: null, perRow: 1, w: 1, h: 1 };
 let glLost = false;
 
@@ -485,6 +469,12 @@ function initGL() {
   attr('aRand', 4, 2);
   attr('aInfo', 2, 6);
   attr('aColor', 3, 8);
+
+  dynVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, dynVbo);
+  const dynLoc = gl.getAttribLocation(prog, 'aDyn');
+  gl.enableVertexAttribArray(dynLoc);
+  gl.vertexAttribPointer(dynLoc, 3, gl.FLOAT, false, 12, 0);
 
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -532,7 +522,8 @@ function measureGlyphs() {
 
 function buildAtlas(T) {
   if (atlas.tex && atlas.T === T) return;
-  const n = ramp.chars.length;
+  const N = ramp.chars.length;
+  const n = N + 1;                       // + one soft square used where the water is choppy
   const perRow = Math.ceil(Math.sqrt(n));
   const P = T + 2;
   const c = document.createElement('canvas');
@@ -546,6 +537,17 @@ function buildAtlas(T) {
   ramp.chars.forEach((ch, i) => {
     g.fillText(ch, (i % perRow) * P + 1 + T / 2, Math.floor(i / perRow) * P + 1 + T / 2 + T * 0.03);
   });
+  const side = Math.max(2, T * 0.46), rad = side * 0.3;
+  const bx = (N % perRow) * P + 1 + (T - side) / 2;
+  const by = Math.floor(N / perRow) * P + 1 + (T - side) / 2;
+  g.beginPath();
+  g.moveTo(bx + rad, by);
+  g.arcTo(bx + side, by, bx + side, by + side, rad);
+  g.arcTo(bx + side, by + side, bx, by + side, rad);
+  g.arcTo(bx, by + side, bx, by, rad);
+  g.arcTo(bx, by, bx + side, by, rad);
+  g.closePath();
+  g.fill();
   if (!atlas.tex) atlas.tex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, atlas.tex);
@@ -701,7 +703,8 @@ function rebuild() {
   const span = Math.max(1e-3, hi - lo);
 
   const out = new Float32Array(n * STRIDE);
-  let k = 0;
+  const homes = new Float32Array(n * 2);   // grid-relative CSS px, for the water sim
+  let k = 0, hk = 0;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c;
@@ -721,6 +724,8 @@ function rebuild() {
       cg = Math.min(1, Math.max(0, l + (cg - l) * 1.25));
       cb = Math.min(1, Math.max(0, l + (cb - l) * 1.25));
 
+      homes[hk++] = (c + 0.5) * cellW;
+      homes[hk++] = (r + 0.5) * cellH;
       out[k++] = (x0 + (c + 0.5) * cellW) * dpr;
       out[k++] = (y0 + (r + 0.5) * cellH) * dpr;
       out[k++] = hash01(i * 4 + 1);
@@ -735,6 +740,7 @@ function rebuild() {
   cellCount = k / STRIDE;
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   gl.bufferData(gl.ARRAY_BUFFER, out.subarray(0, k), gl.STATIC_DRAW);
+  initWater(homes, cellCount);
 
   ui.meta.textContent = `${state.isDemo ? 'demo · ' : ''}${cols} × ${rows} cells · ${cellCount.toLocaleString()} glyphs · ${ramp.chars.length}-step ramp`;
 }
@@ -746,21 +752,142 @@ function requestRebuild() {
   requestAnimationFrame(() => { rebuildQueued = false; rebuild(); });
 }
 
+/* ------------------------------------------------------------------- water */
+/* A small ripple height-field plus a fading "drag" field, on a grid of roughly one
+   glyph-height per cell. The pointer stirs both; every glyph samples them each frame
+   for its offset and how choppy its spot is (choppy glyphs turn into floating boxes). */
+
+const WAVE_DAMP = 0.958;
+const FLOW_DECAY = 0.95;
+const FLOW_MAX = 2.6;
+const water = {
+  w: 0, h: 0, S: 1, brush: 3, acc: 0, active: false,
+  cur: null, prev: null, fx: null, fy: null, tx: null, ty: null, gx: null, gy: null,
+  pts: null, dyn: null,
+};
+
+function initWater(homes, count) {
+  const { gw, gh, cellH } = grid;
+  const S = Math.max(cellH, 5);
+  const w = Math.ceil(gw / S) + 3;
+  const h = Math.ceil(gh / S) + 3;
+  const n = w * h;
+  const f = () => new Float32Array(n);
+  Object.assign(water, {
+    w, h, S, acc: 0, active: false,
+    brush: Math.min(9, Math.max(2.5, (Math.min(gw, gh) * 0.055) / S)),
+    cur: f(), prev: f(), fx: f(), fy: f(), tx: f(), ty: f(), gx: f(), gy: f(),
+    pts: new Float32Array(count * 2), dyn: new Float32Array(count * 3),
+  });
+  for (let p = 0; p < count * 2; p++) water.pts[p] = homes[p] / S + 1;
+  gl.bindBuffer(gl.ARRAY_BUFFER, dynVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, water.dyn, gl.DYNAMIC_DRAW);
+}
+
+// cssX/cssY: viewport CSS px. amp: ripple height. vx/vy: drag in sim cells.
+function stir(cssX, cssY, amp, vx, vy, radiusMul = 1) {
+  if (!water.cur || !grid) return;
+  const { w, h, S } = water;
+  const sx = (cssX - grid.x0) / S + 1;
+  const sy = (cssY - grid.y0) / S + 1;
+  const r = water.brush * radiusMul, r2 = r * r;
+  const xa = Math.max(1, Math.floor(sx - r)), xb = Math.min(w - 2, Math.ceil(sx + r));
+  const ya = Math.max(1, Math.floor(sy - r)), yb = Math.min(h - 2, Math.ceil(sy + r));
+  if (xa > xb || ya > yb) return;
+  const { cur, fx, fy } = water;
+  for (let y = ya; y <= yb; y++) {
+    for (let x = xa; x <= xb; x++) {
+      const d2 = (x - sx) * (x - sx) + (y - sy) * (y - sy);
+      if (d2 >= r2) continue;
+      let k = 1 - d2 / r2;
+      k *= k;
+      const i = y * w + x;
+      cur[i] += amp * k;
+      let ax = fx[i] + vx * k, ay = fy[i] + vy * k;
+      const m = Math.hypot(ax, ay);
+      if (m > FLOW_MAX) { ax *= FLOW_MAX / m; ay *= FLOW_MAX / m; }
+      fx[i] = ax; fy[i] = ay;
+    }
+  }
+  water.active = true;
+}
+
+function stepWater() {
+  const { w, h } = water;
+  const cur = water.cur, prev = water.prev;
+  let peak = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+      const v = ((cur[i - 1] + cur[i + 1] + cur[i - w] + cur[i + w]) * 0.5 - prev[i]) * WAVE_DAMP;
+      prev[i] = v;
+      const a = v < 0 ? -v : v;
+      if (a > peak) peak = a;
+    }
+  }
+  water.cur = prev; water.prev = cur;
+
+  const fx = water.fx, fy = water.fy, tx = water.tx, ty = water.ty;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+      const ax = (fx[i] * 4 + fx[i - 1] + fx[i + 1] + fx[i - w] + fx[i + w]) * 0.125 * FLOW_DECAY;
+      const ay = (fy[i] * 4 + fy[i - 1] + fy[i + 1] + fy[i - w] + fy[i + w]) * 0.125 * FLOW_DECAY;
+      tx[i] = ax; ty[i] = ay;
+      const a = (ax < 0 ? -ax : ax) + (ay < 0 ? -ay : ay);
+      if (a > peak) peak = a;
+    }
+  }
+  water.fx = tx; water.tx = fx; water.fy = ty; water.ty = fy;
+  return peak;
+}
+
+function updateWater(dt) {
+  if (!water.active || !cellCount) return;
+  water.acc = Math.min(water.acc + dt, 0.05);
+  let peak = 1;
+  while (water.acc >= 1 / 60) { water.acc -= 1 / 60; peak = stepWater(); }
+  const dyn = water.dyn;
+  gl.bindBuffer(gl.ARRAY_BUFFER, dynVbo);
+  if (peak < 0.004) {                              // calm again: settle everything exactly home
+    for (const a of [water.cur, water.prev, water.fx, water.fy, water.tx, water.ty, dyn]) a.fill(0);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, dyn);
+    water.active = false;
+    return;
+  }
+  const { w, h, cur, gx, gy, fx, fy, pts } = water;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
+      gx[i] = cur[i + 1] - cur[i - 1];
+      gy[i] = cur[i + w] - cur[i - w];
+    }
+  }
+  const k = water.S * dpr;
+  for (let p = 0, q = 0, d = 0; p < cellCount; p++, q += 2, d += 3) {
+    const sx = pts[q], sy = pts[q + 1];
+    const x0 = sx | 0, y0 = sy | 0;
+    const ax = sx - x0, ay = sy - y0;
+    const i = y0 * w + x0;
+    const w00 = (1 - ax) * (1 - ay), w10 = ax * (1 - ay), w01 = (1 - ax) * ay, w11 = ax * ay;
+    const H = cur[i] * w00 + cur[i + 1] * w10 + cur[i + w] * w01 + cur[i + w + 1] * w11;
+    const GX = gx[i] * w00 + gx[i + 1] * w10 + gx[i + w] * w01 + gx[i + w + 1] * w11;
+    const GY = gy[i] * w00 + gy[i + 1] * w10 + gy[i + w] * w01 + gy[i + w + 1] * w11;
+    const FX = fx[i] * w00 + fx[i + 1] * w10 + fx[i + w] * w01 + fx[i + w + 1] * w11;
+    const FY = fy[i] * w00 + fy[i + 1] * w10 + fy[i + w] * w01 + fy[i + w + 1] * w11;
+    dyn[d] = (GX * 1.3 + FX * 1.2) * k;
+    dyn[d + 1] = (GY * 1.3 + FY * 1.2) * k;
+    const ag = (H < 0 ? -H : H) * 0.6 + ((GX < 0 ? -GX : GX) + (GY < 0 ? -GY : GY)) * 0.5
+             + ((FX < 0 ? -FX : FX) + (FY < 0 ? -FY : FY)) * 0.35;
+    dyn[d + 2] = ag > 1 ? 1 : ag;
+  }
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, dyn);
+}
+
 /* ------------------------------------------------------------------ render */
 
 const t0 = performance.now();
 const now = () => (performance.now() - t0) / 1000;
 let revealStart = 0;
-const waves = new Float32Array(16);
-let waveIdx = 0;
-const mouse = { x: 0, y: 0, tx: 0, ty: 0, k: 0, inside: false, last: -10 };
 
 function replay(delay = 0) { revealStart = now() + delay; }
-
-function addWave(x, y) {
-  const o = (waveIdx++ % 4) * 4;
-  waves[o] = x; waves[o + 1] = y; waves[o + 2] = now(); waves[o + 3] = 1;
-}
 
 function render(t) {
   if (glLost) return;
@@ -770,10 +897,6 @@ function render(t) {
   if (!cellCount || !grid) return;
 
   const uT = reduceMotion ? 1e4 : t - revealStart;
-  const active = mouse.inside && t - mouse.last < 1.6;
-  mouse.k += ((active ? 1 : 0) - mouse.k) * 0.07;
-  mouse.x += (mouse.tx - mouse.x) * 0.22;
-  mouse.y += (mouse.ty - mouse.y) * 0.22;
 
   let scan = -1;
   const since = uT - REVEAL_TOTAL - 1.5;
@@ -781,7 +904,6 @@ function render(t) {
     const ph = since % 8;
     if (ph < 1.6) scan = (ph / 1.6) * 1.2 - 0.1;
   }
-  for (let i = 0; i < 4; i++) if (waves[i * 4 + 3] > 0 && t - waves[i * 4 + 2] > 4) waves[i * 4 + 3] = 0;
 
   const { gw, gh, x0, y0, cellH } = grid;
   const tint = INKS[state.ink] || INKS.white;
@@ -795,10 +917,6 @@ function render(t) {
   gl.uniform1f(U.uPoint, cellH * dpr);
   gl.uniform1f(U.uT, uT);
   gl.uniform1f(U.uClock, t);
-  gl.uniform3f(U.uMouse, mouse.x, mouse.y, mouse.k);
-  gl.uniform1f(U.uMouseR, Math.max(70, Math.min(gw, gh) * 0.13) * dpr);
-  gl.uniform4fv(U.uWaves, waves);
-  gl.uniform3f(U.uWave, gh * dpr * 0.75, Math.max(18, gh * 0.035) * dpr, cellH * dpr * 1.6);
   gl.uniform1f(U.uGlyphs, ramp.chars.length);
   gl.uniform1f(U.uPerRow, atlas.perRow);
   gl.uniform2f(U.uStride, (atlas.T + 2) / atlas.w, (atlas.T + 2) / atlas.h);
@@ -812,8 +930,12 @@ function render(t) {
   gl.drawArrays(gl.POINTS, 0, cellCount);
 }
 
+let lastT = 0;
 function loop() {
-  render(now());
+  const t = now();
+  updateWater(Math.min(0.1, Math.max(0, t - lastT)));
+  lastT = t;
+  render(t);
   requestAnimationFrame(loop);
 }
 
@@ -864,18 +986,31 @@ addEventListener('paste', (e) => {
 
 /* ----------------------------------------------------------- input: pointer */
 
-function pointerAt(e) {
-  const x = e.clientX * dpr, y = e.clientY * dpr;
-  if (!mouse.inside || now() - mouse.last > 1.6) { mouse.x = x; mouse.y = y; }
-  mouse.tx = x; mouse.ty = y;
-  mouse.inside = true;
-  mouse.last = now();
+// Moving the pointer drags a wake through the water: ripples along the path plus a
+// drag current in the direction of travel. Standing still lets the water settle.
+const ptr = { x: 0, y: 0, t: 0, has: false };
+function pointerMove(e) {
+  const x = e.clientX, y = e.clientY, t = performance.now();
+  if (!ptr.has || t - ptr.t > 150) { Object.assign(ptr, { x, y, t, has: true }); return; }
+  const dx = x - ptr.x, dy = y - ptr.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 0.75) return;
+  const S = water.S;
+  const speed = dist / S / Math.max(1, (t - ptr.t) / 16.7);      // sim cells per frame
+  const drag = Math.min(0.9, 0.2 + speed * 0.1);
+  const ux = dx / dist, uy = dy / dist;
+  const steps = Math.max(1, Math.ceil(dist / (S * 0.9)));
+  for (let s = 1; s <= steps; s++) {
+    const f = s / steps;
+    stir(ptr.x + dx * f, ptr.y + dy * f, -0.2, ux * drag, uy * drag);
+  }
+  Object.assign(ptr, { x, y, t });
 }
-canvas.addEventListener('pointermove', pointerAt);
-canvas.addEventListener('pointerdown', pointerAt);
-canvas.addEventListener('pointerleave', () => { mouse.inside = false; });
-canvas.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') mouse.inside = false; });
-canvas.addEventListener('click', (e) => addWave(e.clientX * dpr, e.clientY * dpr));
+canvas.addEventListener('pointermove', pointerMove);
+canvas.addEventListener('pointerdown', (e) => { Object.assign(ptr, { x: e.clientX, y: e.clientY, t: performance.now(), has: true }); });
+canvas.addEventListener('pointerleave', () => { ptr.has = false; });
+canvas.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') ptr.has = false; });
+canvas.addEventListener('click', (e) => stir(e.clientX, e.clientY, -2.6, 0, 0, 1.3));
 
 /* --------------------------------------------------------- saving & export */
 
@@ -1030,7 +1165,7 @@ inkButtons.forEach((b, i) => {
 });
 setInk(state.ink);
 
-if (touchFirst) ui.hint.textContent = 'drag to disturb · tap to ripple';
+if (touchFirst) ui.hint.textContent = 'drag to make waves · tap to splash';
 
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
