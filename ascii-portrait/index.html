@@ -273,6 +273,8 @@ const EMBEDDED_PHOTO = '';
 /* true when the photo is a 4-panel strip: open eyes | closed eyes | hair-sway map | eye map.
    That is what lets the portrait blink and its hair drift. A plain photo just skips both. */
 const EMBEDDED_STRIP = false;
+/* false = just the portrait: no buttons, labels, photo picker, drag-and-drop or shortcuts. */
+const SHOW_CONTROLS = true;
 
 const FONT = '"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
 const WEIGHT = 700;
@@ -296,7 +298,7 @@ const state = {
   motion: reduceMotion ? 0.25 : 1,
   invert: false,
   ink: 'white',
-  uiHidden: false,
+  uiHidden: !SHOW_CONTROLS,
   isDemo: true,
 };
 
@@ -1018,6 +1020,7 @@ ui.file.addEventListener('change', () => { loadFile(ui.file.files[0]); ui.file.v
 
 let dragDepth = 0;
 const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+if (SHOW_CONTROLS) {
 addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; ui.drop.hidden = false; });
 addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
 addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) ui.drop.hidden = true; });
@@ -1031,6 +1034,7 @@ addEventListener('paste', (e) => {
   const item = Array.from(e.clipboardData?.items || []).find((it) => it.type.startsWith('image/'));
   if (item) loadFile(item.getAsFile());
 });
+}
 
 /* ----------------------------------------------------------- input: pointer */
 
@@ -1216,6 +1220,7 @@ setInk(state.ink);
 if (touchFirst) ui.hint.textContent = 'drag to make waves · tap to splash';
 
 addEventListener('keydown', (e) => {
+  if (!SHOW_CONTROLS) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = e.target;
   if (t && t.tagName === 'INPUT' && !['range', 'checkbox'].includes(t.type)) return;
@@ -1240,6 +1245,12 @@ function loadImage(url) {
     img.onerror = reject;
     img.src = url;
   });
+}
+
+if (!SHOW_CONTROLS) {
+  for (const sel of ['.hud', '#hint', '#tune', '#dock', '#peek', '#toast', '#drop', '#file']) document.querySelector(sel)?.remove();
+  canvas.style.cursor = 'default';
+  canvas.setAttribute('aria-label', 'Animated portrait drawn in text characters');
 }
 
 async function boot() {
