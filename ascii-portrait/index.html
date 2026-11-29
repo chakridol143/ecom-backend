@@ -277,7 +277,7 @@ const EMBEDDED_STRIP = false;
 const FONT = '"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
 const WEIGHT = 700;
 const CANDIDATES = ` .'\`^",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$`;
-const REVEAL = [1.9, 0.55, 1.1, 0.7];          // sweep, scatter, flight, flight scatter (seconds)
+const REVEAL = [2.1, 0.16, 0.5, 0.3];          // sweep, scatter, flight, flight scatter (seconds)
 const REVEAL_TOTAL = REVEAL[0] + REVEAL[1] + 0.15 + REVEAL[2] + REVEAL[3];
 const INKS = {
   white:    [1.00, 1.00, 1.00],
@@ -362,19 +362,18 @@ void main() {
   float g = uBlink > 0.5 ? aExtra.y : aInfo.y;
 
   // materialise: a top-to-bottom sweep, each glyph rising out of scattered dust
-  float delay = gp.y * uReveal.x + aRand.x * uReveal.y + abs(gp.x - 0.5) * 0.3;
+  // A clean wipe: everything behind the front is already sharp; only a thin fringe of
+  // dust rides the leading edge, each glyph drifting up a short way into its place.
+  float delay = gp.y * uReveal.x + aRand.x * uReveal.y + abs(gp.x - 0.5) * 0.12;
   float dur = uReveal.z + aRand.y * uReveal.w;
   float p = clamp((uT - delay) / dur, 0.0, 1.0);
-  float e = 1.0 - pow(1.0 - p, 4.0);
+  float e = 1.0 - pow(1.0 - p, 3.0);
   float ang = aRand.w * 6.2831853;
-  float rad = uGrid.w * (0.02 + 0.2 * aRand.z * aRand.z);
-  vec2 off = vec2(cos(ang), sin(ang)) * rad + vec2((aRand.x - 0.5) * 0.04, 0.06 + 0.14 * aRand.y) * uGrid.w;
-  float sw = (1.0 - e) * 2.2 * (aRand.y - 0.5);
-  float cs = cos(sw), sn = sin(sw);
-  off = vec2(cs * off.x - sn * off.y, sn * off.x + cs * off.y);
+  float rad = uGrid.w * (0.006 + 0.03 * aRand.z * aRand.z);
+  vec2 off = vec2(cos(ang), sin(ang)) * rad + vec2((aRand.x - 0.5) * 0.02, 0.025 + 0.06 * aRand.y) * uGrid.w;
   vec2 pos = aHome + off * (1.0 - e);
-  float alpha = smoothstep(0.0, 0.3, p);
-  float scramble = 1.0 - smoothstep(0.7, 0.95, p);
+  float alpha = smoothstep(0.0, 0.45, p);
+  float scramble = 0.0;
 
   // living: glyphs drift between neighbours of similar ink density
   float tick = floor(uClock * (1.5 + aRand.z * 3.5) + aRand.w * 17.0);
@@ -413,7 +412,7 @@ void main() {
   }
   g = mix(g, N, isBox);              // tile N is the soft square "water box"
 
-  float settled = mix(1.0, 0.5 + 0.85 * val, smoothstep(0.55, 1.0, p));
+  float settled = mix(0.9, 0.5 + 0.85 * val, smoothstep(0.25, 0.9, p));
   vBright = alpha * (settled + boost);
   vColor = mix(uTint, aColor, uPhoto);
 
