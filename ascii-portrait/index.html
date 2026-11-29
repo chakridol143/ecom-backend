@@ -924,16 +924,16 @@ function blinkAmount(t, settled) {
   if (!layers || !settled || state.motion <= 0 || reduceMotion) return 0;
   if (t >= nextBlink) {
     blinkStart = t;
-    nextBlink = t + (Math.random() < 0.15 ? 0.42 : 2.4 + Math.random() * 3.6);   // now and then a double blink
+    nextBlink = t + 5.5 + Math.random() * 4.5;   // an unhurried blink every 5.5 to 10 seconds
   }
   const e = t - blinkStart;
-  if (e < 0.07) return e / 0.07;
-  if (e < 0.15) return 1;
-  if (e < 0.27) return 1 - (e - 0.15) / 0.12;
+  if (e < 0.09) return e / 0.09;
+  if (e < 0.2) return 1;
+  if (e < 0.36) return 1 - (e - 0.2) / 0.16;
   return 0;
 }
 
-function replay(delay = 0) { revealStart = now() + delay; nextBlink = revealStart + REVEAL_TOTAL + 1.2; }
+function replay(delay = 0) { revealStart = now() + delay; nextBlink = revealStart + REVEAL_TOTAL + 2.5; }
 
 function render(t) {
   if (glLost) return;
